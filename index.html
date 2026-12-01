@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>V, I... Heart</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="heartCanvas"></canvas>
+
+    <script>
+        if (window.Telegram && window.Telegram.WebApp) {
+            window.Telegram.WebApp.ready();
+            window.Telegram.WebApp.expand();
+        }
+
+        const canvas = document.getElementById('heartCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const introText = "V, I...";
+        const heartWord = "love you";
+        const outroText = "you're only mine";
+        const particles = [];
+
+        function getHeartPoint(t) {
+            const x = 16 * Math.pow(Math.sin(t), 3);
+            const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+            return { x, y };
+        }
+
+        // Полигон для точной проверки попадания внутрь
+        const heartPolygon = [];
+        const polySteps = 200;
+        for (let i = 0; i < polySteps; i++) {
+            const t = (Math.PI * 2 * i) / polySteps;
+            heartPolygon.push(getHeartPoint(t));
+        }
+
+        function isPointInHeart(px, py, cx, cy, scale) {
+            const nx = (px - cx) / scale;
+            const ny = (py - cy) / scale;
+
+            let inside = false;
+            for (let i = 0, j = heartPolygon.length - 1; i < heartPolygon.length; j = i++) {
+                const xi = heartPolygon[i].x, yi = heartPolygon[i].y;
+                const xj = heartPolygon[j].x, yj = heartPolygon[j].y;
+
+                const intersect = ((yi > ny) !== (yj > ny)) &&
+                    (nx < (xj - xi) * (ny - yi) / (yj - yi) + xi);
+                if (intersect) inside = !inside;
+            }
+            return inside;
+        }
+
+        function checkOverlap(box, placedBoxes) {
+            for (let i = 0; i < placedBoxes.length; i++) {
+                const b = placedBoxes[i];
+                if (
+                    box.left < b.right &&
+                    box.right > b.left &&
+                    box.top < b.bottom &&
+                    box.bottom > b.top
+                ) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function initParticles() {
+            particles.length = 0;
+
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+            const scale = Math.min(canvas.width, canvas.height) / 36;
+            const fontSize = Math.max(8.5, Math.min(13, scale * 0.9));
+
+            ctx.font = `${fontSize}px Arial, sans-serif`;
+            const wordWidth = ctx.measureText(heartWord).width;
+            const wordHeight = fontSize * 1.15;
+
+            const placedBoxes = [];
+
+            // 1. Чёткий контур по краю сердца с хаотичным порядком появления
+            const contourCandidates = [];
+            const samples = 240;
+            for (let i = 0; i < samples; i++) {
+                const t = (Math.PI * 2 * i) / samples;
+                const pt = getHeartPoint(t);
+                contourCandidates.push({
+                    x: cx + pt.x * scale,
+                    y: cy + pt.y * scale
+                });
+            }
+
+            // Перемешиваем кандидатов контура, чтобы не было привязки к началу кривой
+            for (let i = contourCandidates.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [contourCandidates[i], contourCandidates[j]] = [contourCandidates[j], contourCandidates[i]];
+            }
+
+            const contourPadX = wordWidth * 0.12;
+            const contourPadY = wordHeight * 0.18;
+
+            contourCandidates.forEach((pt) => {
+                const box = {
+                    left: pt.x - wordWidth / 2 - contourPadX,
+                    right: pt.x + wordWidth / 2 + contourPadX,
+                    top: pt.y - wordHeight / 2 - contourPadY,
+                    bottom: pt.y + wordHeight / 2 + contourPadY
+                };
+
+                if (!checkOverlap(box, placedBoxes)) {
+                    placedBoxes.push(box);
+                    particles.push({
+                        x: pt.x,
+                        y: pt.y,
+                        fontSize,
+                        alpha: 0,
+                        delay: Math.random() * 140,
+                        fadeOutDelay: Math.random() * 90,
+                        speed: 0.016 + Math.random() * 0.02,
+                        isBold: true
+                    });
+                }
+            });
+
+            // 2. Хаотичное заполнение внутри сердца
+            const minX = cx - 16 * scale;
+            const maxX = cx + 16 * scale;
+            const minY = cy - 17 * scale;
+            const maxY = cy + 13 * scale;
+
+            const innerPadX = wordWidth * 0.25;
+            const innerPadY = wordHeight * 0.28;
+            const maxAttempts = 9000;
+
+            for (let attempt = 0; attempt < maxAttempts; attempt++) {
+                const x = minX + Math.random() * (maxX - minX);
+                const y = minY + Math.random() * (maxY - minY);
+
+                // Проверяем, что надпись целиком внутри сердца и не вылезает на контур
+                if (
+                    !isPointInHeart(x, y, cx, cy, scale * 0.92) ||
+                    !isPointInHeart(x - wordWidth * 0.42, y, cx, cy, scale * 0.92) ||
+                    !isPointInHeart(x + wordWidth * 0.42, y, cx, cy, scale * 0.92)
+                ) {
+                    continue;
+                }
+
+                const box = {
+                    left: x - wordWidth / 2 - innerPadX,
+                    right: x + wordWidth / 2 + innerPadX,
+                    top: y - wordHeight / 2 - innerPadY,
+                    bottom: y + wordHeight / 2 + innerPadY
+                };
+
+                if (!checkOverlap(box, placedBoxes)) {
+                    placedBoxes.push(box);
+                    particles.push({
+                        x,
+                        y,
+                        fontSize,
+                        alpha: 0,
+                        delay: Math.random() * 150,
+                        fadeOutDelay: Math.random() * 90,
+                        speed: 0.015 + Math.random() * 0.02,
+                        isBold: false
+                    });
+                }
+            }
+        }
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            initParticles();
+        }
+
+        window.addEventListener('resize', resize);
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        initParticles();
+
+        let frame = 0;
+
+        canvas.addEventListener('click', () => {
+            frame = 0;
+            initParticles();
+        });
+
+        function animate() {
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+
+            // Фаза 1: Интро «V, I...» (кадры 0..145)
+            const introFadeInEnd = 40;
+            const introHoldEnd = 100;
+            const introFadeOutEnd = 145;
+
+            let introAlpha = 0;
+            if (frame <= introFadeInEnd) {
+                introAlpha = frame / introFadeInEnd;
+            } else if (frame <= introHoldEnd) {
+                introAlpha = 1;
+            } else if (frame <= introFadeOutEnd) {
+                introAlpha = 1 - (frame - introHoldEnd) / (introFadeOutEnd - introHoldEnd);
+            }
+
+            if (introAlpha > 0) {
+                ctx.save();
+                const introSize = Math.max(24, Math.min(canvas.width, canvas.height) * 0.06);
+                ctx.font = `bold ${introSize}px Arial, sans-serif`;
+                ctx.fillStyle = `rgba(225, 25, 45, ${introAlpha})`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(introText, cx, cy);
+                ctx.restore();
+            }
+
+            // Фаза 2 и 3: Появление сердца (с 135 кадра), пауза на готовом сердце и его растворение (с 420 кадра)
+            const heartStartFrame = 135;
+            const heartFadeOutStart = 420;
+
+            if (frame >= heartStartFrame) {
+                const heartFrame = frame - heartStartFrame;
+                const isFadingOut = frame >= heartFadeOutStart;
+                const fadeOutFrame = frame - heartFadeOutStart;
+
+                particles.forEach((p) => {
+                    if (!isFadingOut) {
+                        if (heartFrame >= p.delay && p.alpha < 1) {
+                            p.alpha = Math.min(1, p.alpha + p.speed);
+                        }
+                    } else {
+                        if (fadeOutFrame >= p.fadeOutDelay && p.alpha > 0) {
+                            p.alpha = Math.max(0, p.alpha - p.speed);
+                        }
+                    }
+
+                    if (p.alpha > 0) {
+                        ctx.save();
+                        ctx.font = `${p.isBold ? 'bold' : 'normal'} ${p.fontSize}px Arial, sans-serif`;
+                        ctx.fillStyle = `rgba(220, 20, 40, ${p.alpha})`;
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(heartWord, p.x, p.y);
+                        ctx.restore();
+                    }
+                });
+            }
+
+            // Фаза 4: Финальная фраза «you're only mine» (появляется с 510 кадра и остаётся)
+            const outroStartFrame = 510;
+            const outroFadeInDuration = 60;
+
+            if (frame >= outroStartFrame) {
+                const outroAlpha = Math.min(1, (frame - outroStartFrame) / outroFadeInDuration);
+                ctx.save();
+                const outroSize = Math.max(22, Math.min(canvas.width, canvas.height) * 0.055);
+                ctx.font = `bold ${outroSize}px Arial, sans-serif`;
+                ctx.fillStyle = `rgba(225, 25, 45, ${outroAlpha})`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(outroText, cx, cy);
+                ctx.restore();
+            }
+
+            frame++;
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
